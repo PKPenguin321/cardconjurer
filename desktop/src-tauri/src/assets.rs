@@ -111,7 +111,24 @@ pub fn resolve(root: &Path, uri_path: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-fn percent_decode(input: &str) -> Option<String> {
+/// Turns a Windows "verbatim" path (`\\?\C:\...`, which `canonicalize` returns)
+/// back into a normal one. Many programs, including the upscaler, don't
+/// understand the verbatim form.
+pub fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
+pub fn percent_decode(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -194,6 +211,16 @@ mod tests {
             assert!(resolve(&root, bad).is_none(), "{bad}");
         }
         assert!(resolve(&root, "/img/frames/a%20b.png").is_some());
+    }
+
+    #[test]
+    fn strips_verbatim_prefix() {
+        let strip = |s: &str| without_verbatim_prefix(PathBuf::from(s)).to_string_lossy().into_owned();
+        assert_eq!(strip(r"\\?\C:\Users\You\Card Conjurer\assets"), r"C:\Users\You\Card Conjurer\assets");
+        assert_eq!(strip(r"\\?\UNC\server\share\cc"), r"\\server\share\cc");
+        assert_eq!(strip(r"C:\already\normal"), r"C:\already\normal");
+        assert_eq!(strip(r"\\?\Volume{abc}\x"), r"\\?\Volume{abc}\x");
+        assert_eq!(strip("/home/you/cc"), "/home/you/cc");
     }
 
     #[test]

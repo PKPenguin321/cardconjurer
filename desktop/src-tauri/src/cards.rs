@@ -76,7 +76,8 @@ impl CardStore {
     }
 
     /// Saves (or overwrites) a card. `data` must be the card's JSON text.
-    pub fn set(&self, key: &str, data: &str) -> io::Result<()> {
+    /// Returns the file it was saved to.
+    pub fn set(&self, key: &str, data: &str) -> io::Result<PathBuf> {
         if key.trim().is_empty() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "card name is empty"));
         }
@@ -91,7 +92,8 @@ impl CardStore {
         contents.push_str(DATA_SEPARATOR);
         contents.push_str(data);
         contents.push('}');
-        write_atomically(&path, contents.as_bytes())
+        write_atomically(&path, contents.as_bytes())?;
+        Ok(path)
     }
 
     /// Deletes a card. Deleting a card that doesn't exist is not an error.

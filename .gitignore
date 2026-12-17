@@ -1,6 +1,7 @@
 debug.log
 CORS.json
 *.bat
+!/build.bat
 *.bak
 dev/*
 
@@ -32,3 +33,9 @@ access.log
 error.log
 
 fly.toml
+
+# Real-ESRGAN upscaler for the desktop app (see desktop/README.md)
+tools/
+
+# Set symbols the desktop app fetched for newer sets
+img/setSymbols/cache/

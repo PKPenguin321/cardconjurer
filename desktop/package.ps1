@@ -38,6 +38,8 @@ $exeName = 'Card Conjurer.exe'
 
 # Folders the creator needs, relative to the repo root.
 $assetFolders = @('css', 'js', 'img', 'fonts', 'creator', 'core', 'local_art', 'desktop\web')
+# Copied too when present: the Real-ESRGAN upscaler (see README).
+$optionalFolders = @('tools')
 
 # 1. Build. Release builds use the Windows GUI subsystem (see main.rs), so no console.
 if (-not $SkipBuild) {
@@ -54,17 +56,20 @@ Copy-Item $builtExe (Join-Path $appDir $exeName) -Force
 
 # 3. Assets. robocopy /MIR mirrors each folder, copying only what changed,
 #    and removes files that no longer exist in the repo.
-foreach ($folder in $assetFolders) {
+foreach ($folder in $assetFolders + $optionalFolders) {
     $src = Join-Path $repo $folder
     $dst = Join-Path $assets $folder
-    if (-not (Test-Path $src)) { Write-Warning "Skipping missing folder $folder"; continue }
+    if (-not (Test-Path $src)) {
+        if ($optionalFolders -notcontains $folder) { Write-Warning "Skipping missing folder $folder" }
+        continue
+    }
     Write-Host "Copying $folder..." -ForegroundColor Cyan
     robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
     # robocopy exit codes 0-7 mean success; 8 and up mean failure.
     if ($LASTEXITCODE -ge 8) { throw "Copying $folder failed (robocopy exit code $LASTEXITCODE)" }
 }
 # Remove folders from earlier runs that are no longer in the list.
-$keep = $assetFolders | ForEach-Object { ($_ -split '\\')[0] }
+$keep = ($assetFolders + $optionalFolders) | Where-Object { Test-Path (Join-Path $repo $_) } | ForEach-Object { ($_ -split '\\')[0] }
 Get-ChildItem $assets -Directory | Where-Object { $keep -notcontains $_.Name } | Remove-Item -Recurse -Force
 $global:LASTEXITCODE = 0
 

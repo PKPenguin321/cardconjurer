@@ -141,6 +141,13 @@ async function resetCardIrregularities({canvas = [getStandardWidth(), getStandar
 		card.showsFlavorBar = true;
 	}
 }
+// DESKTOP: is the card's collector info one of the two standard layouts setBottomInfoStyle() makes?
+function usesStandardCollectorLayout() {
+	var info = card.bottomInfo || {};
+	var keys = Object.keys(info).sort().join(',');
+	var standardKeys = ['bottomLeft,bottomRight,midLeft,note,topLeft,wizards', 'bottomLeft,bottomRight,midLeft,note,rarity,topLeft,wizards'];
+	return standardKeys.indexOf(keys) != -1 && info.midLeft.x == 0.0647 && info.midLeft.y == 0.9548 && info.topLeft.y == 0.9377;
+}
 async function setBottomInfoStyle() {
 	if (document.querySelector('#enableNewCollectorStyle').checked) {
 			await loadBottomInfo({
@@ -3365,6 +3372,44 @@ async function drawText() {
 	}
 }
 var justifyWidth = 90;
+// DESKTOP: the part of a text box covered by the power/toughness box, in
+// pixels from the text box's top-left, or null when they don't overlap.
+// The P/T graphic is a little bigger than its text area, hence the padding.
+function ptAvoidZone(textX, textY, textWidth, textHeight) {
+	var pt = card.text && card.text.pt;
+	if (!pt || !pt.text || !pt.text.replace(/\{[^}]*\}/g, '').trim() || pt.x == undefined || pt.y == undefined) {return null;}
+	var left = scaleX(pt.x - 0.022) - textX;
+	var top = scaleY(pt.y - 0.015) - textY;
+	if (left <= textWidth * 0.3 || left >= textWidth || top <= 0 || top >= textHeight) {return null;}
+	return {left: left, top: top};
+}
+// DESKTOP: if the set symbol sits over the right end of a text box (the type
+// line), the usable width in pixels (up to just before the symbol), else null.
+function setSymbolAvoidWidth(textX, textY, textWidth, textHeight) {
+	if (!window.setSymbol || !setSymbol.complete || setSymbol.width <= 1 || !card.setSymbolZoom || (setSymbol.src || '').includes('/img/blank.png')) {return null;}
+	var left = scaleX(card.setSymbolX) - textX;
+	var top = scaleY(card.setSymbolY) - textY;
+	var height = setSymbol.height * card.setSymbolZoom;
+	if (top + height <= 0 || top >= textHeight) {return null;}
+	var usable = left - scaleWidth(0.012);
+	if (usable <= textWidth * 0.5 || usable >= textWidth) {return null;}
+	return usable;
+}
+// DESKTOP: if a stamp (holo stamp, etc.) sits over the bottom of a text box,
+// the usable height of the box in pixels (the part above the stamp), else null.
+function stampAvoidHeight(textX, textY, textWidth, textHeight) {
+	var height = null;
+	(card.frames || []).forEach(function (frame) {
+		if (!frame.bounds || !/Stamp/.test(frame.name || '')) {return;}
+		var left = scaleX(frame.bounds.x) - textX;
+		var right = scaleX(frame.bounds.x + frame.bounds.width) - textX;
+		var top = scaleY(frame.bounds.y - 0.004) - textY;
+		if (right > 0 && left < textWidth && top > textHeight * 0.5 && top < textHeight) {
+			height = height === null ? top : Math.min(height, top);
+		}
+	});
+	return height;
+}
 function writeText(textObject, targetContext) {
 	//Most bits of info about text loaded, with defaults when needed
 	var textX = scaleX(textObject.x) || scaleX(0);
@@ -3378,6 +3423,18 @@ function writeText(textObject, targetContext) {
 	var textManaCost = textObject.manaCost || false;
 	var textAllCaps = textObject.allCaps || false;
 	var textManaSpacing = scaleWidth(textObject.manaSpacing) || 0;
+	// DESKTOP: wrap rules/flavor lines early where they'd run under the P/T box.
+	// The text is centered vertically only after it's laid out, so ptLayout.guess
+	// is the expected centering offset; it is raised and the text laid out again
+	// until no line ends up lower than assumed.
+	if (textObject === card.text.type) { // DESKTOP: keep the type line clear of the set symbol
+		textWidth = setSymbolAvoidWidth(textX, textY, textWidth, textHeight) || textWidth;
+	}
+	if (textObject === card.text.rules) { // DESKTOP: keep rules/flavor text above a holo stamp
+		textHeight = stampAvoidHeight(textX, textY, textWidth, textHeight) || textHeight;
+	}
+	var ptZone = textObject === card.text.rules ? ptAvoidZone(textX, textY, textWidth, textHeight) : null;
+	var ptLayout = {size: null, guess: 0, passes: 0};
 	//Buffers the canvases accordingly
 	var canvasMargin = 300;
 	paragraphCanvas.width = textWidth + 2 * canvasMargin;
@@ -3474,6 +3531,7 @@ function writeText(textObject, targetContext) {
 	var drawingText = true;
 	//Repeatedly tries to draw the text at smaller and smaller sizes until it fits
 	outerloop: while (drawingText) {
+		if (ptZone && ptLayout.size !== startingTextSize) {ptLayout = {size: startingTextSize, guess: 0, passes: 0};} // DESKTOP
 		//Rest of the text info loaded that may have been changed by a previous attempt at drawing the text
 		var textColor = textObject.color || 'black';
 		var textFont = textObject.font || 'mplantin';
@@ -3824,7 +3882,8 @@ function writeText(textObject, targetContext) {
 			}
 
 			//if the word goes past the max line width, go to the next line
-			if (wordToWrite && lineContext.measureText(wordToWrite).width + currentX >= textWidth && textArcRadius == 0) {
+			var lineWidthLimit = (ptZone && currentY + ptLayout.guess + textSize * 0.9 > ptZone.top) ? ptZone.left : textWidth; // DESKTOP: narrower beside the P/T box
+			if (wordToWrite && lineContext.measureText(wordToWrite).width + currentX >= lineWidthLimit && textArcRadius == 0) {
 				if (textOneLine && startingTextSize > 1) {
 					//doesn't fit... try again at a smaller text size?
 					startingTextSize -= 1;
@@ -3906,6 +3965,13 @@ function writeText(textObject, targetContext) {
 				var verticalAdjust = 0;
 				if (!textObject.noVerticalCenter) {
 					verticalAdjust = (textHeight - currentY + textSize * 0.15) / 2;
+				}
+				// DESKTOP: centering moved the lines lower than assumed, so lines
+				// may now sit beside the P/T box: lay out again with the new offset.
+				if (ptZone && verticalAdjust > ptLayout.guess + 1 && ptLayout.passes < 4) {
+					ptLayout.guess = verticalAdjust;
+					ptLayout.passes++;
+					continue outerloop;
 				}
 				var finalHorizontalAdjust = 0;
 				const horizontalAdjustUnit = (textWidth - widestLineWidth) / 2;
@@ -4151,11 +4217,19 @@ function artFromScryfall(scryfallResponse) {
 		}
 	});
 
+	var importedCard = scryfallCard && scryfallCard[document.querySelector('#import-index').value]; // DESKTOP
+	// DESKTOP: a specific printing was asked for, so use that printing's own art
+	// image (batch export may have upscaled exactly this image ahead of time).
+	if (importedCard && importedCard.ccExactPrint && importedCard.image_uris && importedCard.image_uris.art_crop) {
+		uploadArt(importedCard.image_uris.art_crop, 'autoFit');
+		artistEdited(importedCard.artist || '');
+		return;
+	}
 	if (document.querySelector('#importAllPrints').checked) {
 		// If importing unique prints, the art should change to match the unique print selected.
 
 		// First we find the illustration ID of the imported print
-		var illustrationID = scryfallCard[document.querySelector('#import-index').value].illustration_id;
+		var illustrationID = importedCard.illustration_id;
 
 		// Find all unique arts for that card
 		var artIllustrations = scryfallArt.map(card => card.illustration_id);
@@ -4450,7 +4524,9 @@ async function bottomInfoEdited() {
 
 	if (document.querySelector('#enableCollectorInfo').checked) {
 		for (var textObject of Object.entries(card.bottomInfo)) {
-			if (["NOT FOR SALE", "Wizards of the Coast", "CardConjurer.com", "cardconjurer.com"].some(v => textObject[1].text.includes(v))) {
+			var skippedBottomInfo = ["NOT FOR SALE", "CardConjurer.com", "cardconjurer.com"]; // DESKTOP: the copyright line is optional
+			if (!document.querySelector('#enableCopyrightLine').checked) {skippedBottomInfo.push("Wizards of the Coast");}
+			if (skippedBottomInfo.some(v => textObject[1].text.includes(v))) {
 				continue;
 			} else {
 				textObject[1].name = textObject[0];
@@ -4508,6 +4584,11 @@ function enableNewCollectorInfoStyle() {
 }
 function enableCollectorInfo() {
 	localStorage.setItem('enableCollectorInfo', document.querySelector('#enableCollectorInfo').checked);
+	bottomInfoEdited();
+}
+// DESKTOP: show or hide the "TM & (c) Wizards of the Coast" line
+function enableCopyrightLine() {
+	localStorage.setItem('enableCopyrightLine', document.querySelector('#enableCopyrightLine').checked);
 	bottomInfoEdited();
 }
 function enableImportCollectorInfo() {
@@ -4662,15 +4743,14 @@ function downloadCard(alt = false, jpeg = false) {
 		notify('You must credit an artist before downloading!', 5);
 	} else {
 		// Prep file information
-		var imageDataURL;
-		var imageName = getCardName();
-		if (jpeg) {
-			imageDataURL = cardCanvas.toDataURL('image/jpeg', 0.8);
-			imageName = imageName + '.jpeg';
-		} else {
-			imageDataURL = cardCanvas.toDataURL('image/png');
-			imageName = imageName + '.png';
+		var imageType = jpeg ? 'image/jpeg' : 'image/png';
+		var imageName = getCardName() + (jpeg ? '.jpeg' : '.png');
+		// DESKTOP: hand the image's bytes straight to the app, which saves them to Downloads
+		if (!alt && window.desktopDownload) {
+			cardCanvas.toBlob(blob => blob ? desktopDownload(blob, imageName) : notify('The card image could not be created.', 6), imageType, 0.8);
+			return;
 		}
+		var imageDataURL = cardCanvas.toDataURL(imageType, 0.8);
 		// Download image
 		if (alt) {
 			const newWindow = window.open('about:blank');
@@ -4937,6 +5017,18 @@ function changeCardIndex() {
 		document.querySelector('#info-rarity').value = (cardToImport.rarity || "")[0].toUpperCase();
 		document.querySelector('#info-set').value = (cardToImport.set || "").toUpperCase();
 		document.querySelector('#info-language').value = (cardToImport.lang || "").toUpperCase();
+		if (cardToImport.released_at) {document.querySelector('#info-year').value = cardToImport.released_at.slice(0, 4);} // DESKTOP: copyright year of this printing
+		// DESKTOP: use the collector layout this printing has. The newer one ("M 0014",
+		// rarity first, 4-digit number) started with Phyrexia: All Will Be One
+		// (its Commander decks came out February 3, 2023; the set a week later).
+		// Only for the two standard layouts: some frame packs (8th Edition, Alpha...) have their own.
+		if (cardToImport.released_at && usesStandardCollectorLayout()) {
+			var newCollectorStyle = cardToImport.released_at >= '2023-02-03';
+			if (document.querySelector('#enableNewCollectorStyle').checked != newCollectorStyle) {
+				document.querySelector('#enableNewCollectorStyle').checked = newCollectorStyle;
+				enableNewCollectorInfoStyle();
+			}
+		}
 		var setXhttp = new XMLHttpRequest();
 		setXhttp.onreadystatechange = function() {
 			if (this.readyState == 4 && this.status == 200) {
@@ -5007,8 +5099,13 @@ function loadAvailableCards(cardKeys = cardStore.keys()) { // DESKTOP: saved car
 	});
 }
 function importChanged() {
+	var request = parseCardRequest(document.querySelector("#import-name").value); // DESKTOP: "Name (SET) 123" imports that printing
+	if (request.set) {
+		fetchScryfallPrint(request, importCard);
+		return;
+	}
 	var unique = document.querySelector('#importAllPrints').checked ? 'prints' : '';
-	fetchScryfallData(document.querySelector("#import-name").value, importCard, unique);
+	fetchScryfallData(request.name, importCard, unique);
 }
 async function saveCard(saveFromFile) {
 	var cardKeys = cardStore.keys(); // DESKTOP
@@ -5043,8 +5140,9 @@ async function saveCard(saveFromFile) {
 		});
 	}
 	try { // DESKTOP: saved to disk by cardStore, no size limit
-		await cardStore.set(cardKey, JSON.stringify(cardToSave));
+		var savedPath = await cardStore.set(cardKey, JSON.stringify(cardToSave));
 		loadAvailableCards();
+		if (!saveFromFile) {notify(savedPath ? 'Saved to ' + escapeHtml(savedPath) : 'Saved "' + escapeHtml(cardKey) + '".', 6);} // DESKTOP: say where
 	} catch (error) {
 		notify('Your card "' + cardKey + '" failed to save: ' + error, 10);
 	}
@@ -5143,6 +5241,10 @@ async function downloadSavedCards() {
 		var allSavedCards = [];
 		for (const item of cardKeys) {
 			allSavedCards.push({key:item, data:JSON.parse(await cardStore.get(item))});
+		}
+		if (window.desktopDownload) { // DESKTOP: saved straight to Downloads, with a "Saved to" notice
+			await desktopDownload(new Blob([JSON.stringify(allSavedCards)], {type:'text'}), 'saved-cards.cardconjurer');
+			return;
 		}
 		var download = document.createElement('a');
 		download.href = URL.createObjectURL(new Blob([JSON.stringify(allSavedCards)], {type:'text'}));
@@ -5326,6 +5428,7 @@ function processScryfallCard(card, responseCards) {
 			face.rarity = card.rarity;
 			face.collector_number = card.collector_number;
 			face.lang = card.lang;
+			face.released_at = card.released_at; // DESKTOP: needed for the copyright year
 			if (card.lang != 'en') {
 				face.oracle_text = face.printed_text;
 				face.name = face.printed_name;
@@ -5420,6 +5523,57 @@ function fetchScryfallData(cardName, callback = console.log, unique = '') {
 	}
 }
 
+// DESKTOP: lets an import name pick one printing, the way decklists write it:
+// "Lightning Bolt (M10) 146", "Lightning Bolt (M10)", "Lightning Bolt [m10] 146".
+// A leading count ("4 ", "4x ") and a trailing foil marker ("*F*") are ignored.
+function parseCardRequest(text) {
+	var line = (text || '').trim().replace(/^\d{1,2}\s*x?\s+/i, '').replace(/\s+\*[A-Za-z]+\*\s*$/, '').trim();
+	var match = line.match(/^(.+?)\s*[\(\[]\s*([A-Za-z0-9]{2,6})\s*[\)\]]\s*([^\s()\[\]]+)?$/);
+	if (match) {
+		return {name: match[1].trim(), set: match[2].toLowerCase(), number: match[3] || ''};
+	}
+	return {name: line, set: '', number: ''};
+}
+function normalizeCardName(name) {
+	return (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+// DESKTOP: imports the printing named by a parseCardRequest() result. Calls
+// callback with the card (faces split, like fetchScryfallData), or onError
+// with a message.
+function fetchScryfallPrint(request, callback, onError = message => notify(escapeHtml(message), 6)) {
+	var languageSelect = document.querySelector('#import-language');
+	var printing = request.set.toUpperCase() + (request.number ? ' #' + request.number : '');
+	var query = request.number ? 'set:' + request.set + ' cn:"' + request.number.replace(/"/g, '') + '"' : '!"' + request.name.replace(/"/g, '') + '" set:' + request.set;
+	query += ' lang:' + languageSelect.value;
+	var xhttp = new XMLHttpRequest();
+	xhttp.onreadystatechange = function() {
+		if (this.readyState != 4) {return;}
+		if (this.status == 200) {
+			var responseCards = [];
+			JSON.parse(this.responseText).data.forEach(item => processScryfallCard(item, responseCards));
+			var wanted = normalizeCardName(request.name);
+			var matches = item => normalizeCardName(item.name) == wanted;
+			if (request.number && wanted && !responseCards.some(matches)) {
+				onError(printing + ' is "' + responseCards.map(item => item.name).join(' // ') + '", not "' + request.name + '". Check the set code and collector number.');
+				return;
+			}
+			// The face that was asked for first (for double-faced cards).
+			responseCards.sort((a, b) => matches(b) - matches(a));
+			responseCards.forEach(item => item.ccExactPrint = true);
+			callback(responseCards);
+		} else if (this.status == 404) {
+			onError('No printing ' + (request.name ? 'of "' + request.name + '" ' : '') + 'found for ' + printing + ' in ' + languageSelect.options[languageSelect.selectedIndex].text + '.');
+		} else {
+			onError("Couldn't reach Scryfall to look up " + printing + '.');
+		}
+	};
+	xhttp.open('GET', 'https://api.scryfall.com/cards/search?unique=prints&order=released&include_extras=true&include_variations=true&q=' + encodeURIComponent(query), true);
+	try {
+		xhttp.send();
+	} catch {
+		onError("Couldn't reach Scryfall.");
+	}
+}
 function toggleTextTag(tag) {
 	var element = document.getElementById('text-editor');
 
@@ -5491,6 +5645,7 @@ if (!localStorage.getItem('enableCollectorInfo')) {
 } else {
 	document.querySelector('#enableCollectorInfo').checked = (localStorage.getItem('enableCollectorInfo') == 'true');
 }
+document.querySelector('#enableCopyrightLine').checked = localStorage.getItem('enableCopyrightLine') == 'true'; // DESKTOP: off unless turned on
 if (!localStorage.getItem('autoFrame')) {
 	localStorage.setItem('autoFrame', 'false');
 } else {

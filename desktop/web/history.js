@@ -263,6 +263,21 @@
 		bar.appendChild(redoButton);
 		column.appendChild(bar);
 		updateButtons();
+		keepInView(column);
+	}
+
+	// The column is sticky (desktop.css). If it's taller than the window,
+	// stick by its bottom instead, so the undo bar stays visible.
+	function keepInView(column) {
+		var gap = 16;
+		var update = function () {
+			column.style.top = Math.min(gap, window.innerHeight - column.offsetHeight - gap) + 'px';
+		};
+		window.addEventListener('resize', update);
+		if (window.ResizeObserver) {
+			new ResizeObserver(update).observe(column);
+		}
+		update();
 	}
 
 	function updateButtons() {

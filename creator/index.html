@@ -331,6 +331,14 @@
 								<button class='input' onclick='autoFitArt();'>Auto Fit Art</button>
 							</div>
 						</div>
+						<!-- DESKTOP: AI upscaling -->
+						<div class='readable-background padding margin-bottom'>
+							<h5 class='input-description margin-bottom'>Upscale the art 4&times; with Real-ESRGAN for a sharper card. It keeps the same position and size on the card.</h5>
+							<button id='art-upscale' class='input' onclick='upscaleArt();'>Upscale Art</button>
+							<h5 class='padding input-description'>Strength: <span id='art-upscale-strength-value'>100%</span>. Lower keeps more of the original painting's texture; you can change it after upscaling.</h5>
+							<input id='art-upscale-strength' type='range' class='cc-range margin-bottom' min='0' max='100' step='5' value='100'>
+							<h5 id='art-upscale-status' class='padding input-description'></h5>
+						</div>
 						<div class='readable-background padding margin-bottom'>
 							<h5 class='input-description margin-bottom'>Make the art grayscale</h5>
 							<label class='checkbox-container input'>Grayscale
@@ -599,6 +607,14 @@
 								<span class='checkmark'></span>
 							</label>
 						</div>
+						<!-- DESKTOP: optional copyright line -->
+						<div class='readable-background padding margin-bottom'>
+							<h5 class='input-description margin-bottom'>Copyright line</h5>
+							<label class='checkbox-container input margin-bottom'>Show the &quot;&trade; &amp; &copy; Wizards of the Coast&quot; line (uses the Year field)
+								<input id='enableCopyrightLine' type='checkbox' onchange='enableCopyrightLine();'>
+								<span class='checkmark'></span>
+							</label>
+						</div>
 
 						<div class='readable-background padding margin-bottom'>
 							<h5 class='padding input-description'>Serial Number (leave both blank to hide)</h5>
@@ -638,9 +654,14 @@
 					<div id='creator-menu-import' class='hidden'>
 						<div class='readable-background margin-bottom padding'>
 							<h5 class='padding margin-bottom input-description'>Import a real card by name</h5>
-							<input id='import-name' class='input margin-bottom' type='text' onchange='importChanged();' placeholder='Enter Card Name'>
+							<input id='import-name' class='input margin-bottom' type='text' onchange='importChanged();' placeholder='Card name, or a printing: Six (MH3) 169'>
 							<label class='checkbox-container input margin-bottom'>Include all unique prints as options
 								<input id='importAllPrints' type='checkbox' onchange="importChanged();">
+								<span class='checkmark'></span>
+							</label>
+							<!-- DESKTOP: holo stamps on import -->
+							<label class='checkbox-container input margin-bottom'>Add a holo stamp to rares and mythics (and remove it from commons and uncommons)
+								<input id='import-holo-stamp' type='checkbox'>
 								<span class='checkmark'></span>
 							</label>
 							<h5 class='padding margin-bottom input-description'>Select a specific card to import</h5>
@@ -677,15 +698,57 @@
 							<h5 class='padding margin-bottom input-description'>Delete ALL saved cards</h5>
 							<button class='input margin-bottom' onclick='deleteSavedCards();'>Delete All</button>
 						</div>
+						<!-- DESKTOP: batch export -->
+						<div class='readable-background padding margin-bottom'>
+							<h5 class='input-description margin-bottom'>Batch export</h5>
+							<h5 class='padding input-description margin-bottom'>Enter card names, one per line. Each card is imported from Scryfall with your current import settings, the options below are applied, and the finished image is saved to the folder. Add a set code and collector number to get that exact printing and its art, like &quot;Lightning Bolt (M10) 146&quot; or &quot;Six (MH3)&quot;; decklist lines like &quot;4 Lightning Bolt (M10) 146&quot; work too.</h5>
+							<textarea id='batch-names' class='input margin-bottom' rows='8' placeholder='Six&#10;Lightning Bolt&#10;Counterspell'></textarea>
+							<label class='checkbox-container input margin-bottom'>Upscale the art
+								<input id='batch-upscale' type='checkbox'>
+								<span class='checkmark'></span>
+							</label>
+							<label class='checkbox-container input margin-bottom'>Use this frame style for every card
+								<input id='batch-force-frame' type='checkbox'>
+								<span class='checkmark'></span>
+							</label>
+							<select id='batch-frame' class='input margin-bottom'></select>
+							<h5 class='input-description margin-bottom'>For lines without a set code, use this printing (it decides the art and collector info)</h5>
+							<div class='input-grid margin-bottom'>
+								<select id='batch-print-style' class='input'>
+									<option value='regular'>Regular frame</option>
+									<option value='borderless'>Borderless</option>
+									<option value='extended'>Extended art</option>
+									<option value='showcase'>Showcase</option>
+									<option value='fullart'>Full art</option>
+									<option value='any'>Any frame</option>
+								</select>
+								<select id='batch-print-age' class='input'>
+									<option value='newest'>Newest printing</option>
+									<option value='oldest'>Oldest printing</option>
+								</select>
+							</div>
+							<label class='checkbox-container input margin-bottom'>Full quality (PNG instead of JPEG)
+								<input id='batch-png' type='checkbox' checked>
+								<span class='checkmark'></span>
+							</label>
+							<h5 class='input-description margin-bottom'>Save to folder</h5>
+							<div class='input-grid margin-bottom'>
+								<input id='batch-folder' type='text' class='input' placeholder='C:\Users\You\Pictures\Card Conjurer'>
+								<button id='batch-open-folder' class='input'>Open Folder</button>
+							</div>
+							<button id='batch-run' class='input'>Run</button>
+							<h5 id='batch-progress' class='padding input-description'></h5>
+							<progress id='batch-bar' value='0' max='1' hidden></progress>
+							<ul id='batch-results' class='cc-batch-results'></ul>
+						</div>
 						<div class='readable-background padding margin-bottom'>
 							<h5 class='collapsible collapsed padding input-description' onclick='toggleCollapse(event);'>
 								How are my cards saved?
 							</h5>
 							<div class='padding'>
-								<h5 class='margin-top'>Cards are saved on your computer under your browser's localstorage, which usually has a limit of 5MB and cannot be changed.</h5>
-								<h5 class='margin-top'>Unfortunately, this means that if you save a lot of cards, you could run out of space.</h5>
-								<h5 class='margin-top'>Your localstorage runs out of space especially fast when you upload images directly from your computer, because the image itself has to be saved. However, if possible, uploading images via URL will save massive amounts of space, allowing you to save many more cards.</h5>
-								<h5 class='margin-top'>And if you do run out of space, don't worry! You can download all saved cards then delete all saved cards,  freeing up all 5MB of space. And when you'd like to edit the cards you previously downloaded/deleted, you can reupload them via the file upload (under "Upload previously downloaded cards").</h5>
+								<h5 class='margin-top'>In the desktop app, each saved card is its own file in %APPDATA%\com.cardconjurer.desktop\cards, so there's no storage limit, including for art uploaded from your computer.</h5>
+								<!-- DESKTOP: replaced the website's 5MB localStorage explanation -->
+								<h5 class='margin-top'>To bring over cards from the website, use "Download All" there, then upload that file here under "Upload previously downloaded file of saved cards".</h5>
 							</div>
 						</div>
 					</div>

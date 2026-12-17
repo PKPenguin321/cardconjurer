@@ -58,16 +58,17 @@
 		},
 
 		// Saves a card's JSON text. The name is added to keys() immediately,
-		// so several saves started together see each other.
+		// so several saves started together see each other. Resolves with the
+		// file it was saved to (desktop) or null (browser).
 		set: async function (key, data) {
 			var isNew = addKey(key);
 			try {
 				if (tauri) {
-					await tauri.invoke('cards_set', { key: key, data: data });
-				} else {
-					localStorage.setItem(key, data);
-					persistBrowserKeys();
+					return await tauri.invoke('cards_set', { key: key, data: data });
 				}
+				localStorage.setItem(key, data);
+				persistBrowserKeys();
+				return null;
 			} catch (error) {
 				if (isNew) {
 					removeKey(key);
@@ -104,4 +105,9 @@
 	};
 
 	window.cardStore = cardStore;
+
+	// For putting file paths and card names into notify(), which takes HTML.
+	window.escapeHtml = function (text) {
+		return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	};
 })();

@@ -57,3 +57,97 @@
 	opacity: 0.4;
 	cursor: default;
 }
+
+/* Batch export (Import/Save tab). */
+#batch-names {
+	resize: vertical;
+	min-height: 8rem;
+	font-family: inherit;
+}
+
+.cc-batch-results {
+	list-style: none;
+	margin: 0;
+	padding: 0 0.5rem;
+	max-height: 16rem;
+	overflow-y: auto;
+	font-size: 0.95rem;
+	line-height: 1.5;
+}
+
+.cc-batch-ok {
+	color: var(--font-color);
+}
+
+.cc-batch-failed {
+	color: #ff8a80;
+}
+
+#art-upscale:disabled,
+#batch-run:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+/* Zoom level, shown briefly after Ctrl+= / Ctrl+- / Ctrl+0 / Ctrl+wheel. */
+.cc-zoom-badge {
+	position: fixed;
+	left: 50%;
+	bottom: 1.5rem;
+	transform: translateX(-50%);
+	padding: 0.4rem 1rem;
+	border-radius: 999px;
+	background: var(--input-background);
+	color: var(--font-color);
+	font-family: Montserrat-Medium, Helvetica, Tahoma, Verdana, Geneva, sans-serif;
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.2s;
+	z-index: 1000;
+}
+
+.cc-zoom-badge-visible {
+	opacity: 1;
+}
+
+/* Upscale strength slider (Art tab). */
+.cc-range {
+	display: block;
+	width: 100%;
+	accent-color: var(--color-selected);
+	cursor: pointer;
+}
+
+/* Batch export progress bar. */
+#batch-bar {
+	display: block;
+	width: 100%;
+	height: 0.6rem;
+	margin: 0.25rem 0 0.5rem;
+	accent-color: var(--color-selected);
+}
+
+#batch-bar[hidden] {
+	display: none;
+}
+
+/* Keep the card preview in view while scrolling the menu (two-column
+   layout only; in one column it would cover the menu). The original styles
+   use overflow-x: hidden on body and .main-content, which turns them into
+   their own scroll areas and stops position: sticky from following the
+   window; clip hides overflow the same way without that. history.js sets
+   `top` so a preview taller than the window keeps its bottom in view. */
+body,
+.main-content {
+	overflow-x: clip;
+}
+
+@media only screen and (min-width: 1250px) {
+	.cc-preview-column {
+		position: sticky;
+		top: 1rem;
+		align-self: start;
+		z-index: 1;
+	}
+}
